@@ -36,7 +36,6 @@ afterAll(async () => {
 });
 
 global.signin = () => {
-  // Build a JWT payload: { id, email }
   const payload = {
     id: new mongoose.Types.ObjectId().toHexString(),
     email: 'test@test.com',
@@ -44,7 +43,6 @@ global.signin = () => {
 
   const token = jwt.sign(payload, process.env.JWT_KEY!);
 
-  // The session object cookie-session expects: { jwt: MY_JWT }
   const sessionJSON = JSON.stringify({ jwt: token });
   const base64 = Buffer.from(sessionJSON).toString('base64');
 

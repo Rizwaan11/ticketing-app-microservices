@@ -6,10 +6,8 @@ import { natsWrapper } from '../../../nats-wrapper';
 import { Ticket } from '../../../models/ticket';
 
 const setup = async () => {
-  // Create an instance of the listener
   const listener = new OrderCreatedListener(natsWrapper.client);
 
-  // Create and save a ticket
   const ticket = Ticket.build({
     title: 'concert',
     price: 99,
@@ -17,7 +15,6 @@ const setup = async () => {
   });
   await ticket.save();
 
-  // Create the fake data event
   const data: OrderCreatedEvent['data'] = {
     id: new mongoose.Types.ObjectId().toHexString(),
     version: 0,

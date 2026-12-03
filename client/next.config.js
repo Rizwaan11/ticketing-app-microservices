@@ -4,7 +4,8 @@ module.exports = {
     return config;
   },
   env: {
-    // Stripe publishable key, provided to the container by the client deployment
-    NEXT_PUBLIC_STRIPE_KEY: process.env.STRIPE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_STRIPE_KEY:
+      process.env.STRIPE_PUBLISHABLE_KEY ||
+      'pk_test_51TtNb9LK7g7igid7PV2Dt9C8njcPKYdu7NKZ0NCVcoEYBCoJOYyImLRJnH64QbAYldRLT9BESXWePit2jdcp5Lhw00sczAlQtb',
   },
 };
