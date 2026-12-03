@@ -2,9 +2,33 @@
 
 A ticket marketplace built as a set of small services. Users sign up, list
 tickets for sale, reserve a ticket as an order, and pay for it with Stripe.
-An unpaid order expires after 15 minutes and the ticket becomes available again.
+An unpaid order expires after 15 minutes and the ticket is released again.
 
-## Services
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser --> Ingress["ingress-nginx<br/>ticketing.dev"]
+
+    Ingress -->|"/api/users"| Auth
+    Ingress -->|"/api/tickets"| Tickets
+    Ingress -->|"/api/orders"| Orders
+    Ingress -->|"/api/payments"| Payments
+    Ingress -->|"everything else"| Client
+
+    Auth --- AuthDB[("MongoDB")]
+    Tickets --- TicketsDB[("MongoDB")]
+    Orders --- OrdersDB[("MongoDB")]
+    Payments --- PaymentsDB[("MongoDB")]
+    Expiration --- Redis[("Redis")]
+
+    Tickets <-.-> NATS{{"NATS Streaming"}}
+    Orders <-.-> NATS
+    Payments <-.-> NATS
+    Expiration <-.-> NATS
+
+    Payments --> Stripe["Stripe API"]
+```
 
 | Folder | What it does | Built with |
 |---|---|---|
@@ -26,7 +50,38 @@ else to the client.
 ## How the services talk to each other
 
 Services never call each other directly. They publish events to NATS Streaming
-and listen for the ones they care about.
+and listen for the ones they care about. This is what happens when someone
+places an order:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Orders
+    participant NATS
+    participant Tickets
+    participant Payments
+    participant Expiration
+
+    User->>Orders: POST /api/orders
+    Orders->>NATS: order:created
+    NATS-->>Tickets: lock the ticket (set orderId)
+    Tickets->>NATS: ticket:updated
+    NATS-->>Orders: refresh its copy of the ticket
+    NATS-->>Payments: store a copy of the order
+    NATS-->>Expiration: start a 15 minute timer
+
+    alt the user pays in time
+        User->>Payments: POST /api/payments
+        Payments->>Payments: charge the card with Stripe
+        Payments->>NATS: payment:created
+        NATS-->>Orders: mark the order complete
+    else the timer runs out first
+        Expiration->>NATS: expiration:complete
+        NATS-->>Orders: cancel the order
+        Orders->>NATS: order:cancelled
+        NATS-->>Tickets: unlock the ticket
+    end
+```
 
 | Event | Published by | Handled by |
 |---|---|---|
@@ -36,9 +91,37 @@ and listen for the ones they care about.
 | `expiration:complete` | expiration | orders cancels the order if it is still unpaid |
 | `payment:created` | payments | orders marks the order complete |
 
+An order moves through three states:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created
+    Created --> Cancelled: user cancels or the timer expires
+    Created --> Complete: payment succeeds
+    Cancelled --> [*]
+    Complete --> [*]
+```
+
 Every event carries a version number, so a listener only applies an update when
 it is the next one in sequence. A message that arrives early is not
 acknowledged and NATS delivers it again later.
+
+```mermaid
+sequenceDiagram
+    participant Tickets
+    participant NATS
+    participant Orders
+
+    Note over Orders: holds ticket at version 0
+    Tickets->>NATS: ticket:updated, version 1
+    Tickets->>NATS: ticket:updated, version 2
+    NATS-->>Orders: version 2 arrives first
+    Note over Orders: expects version 1, so it throws and does not ack
+    NATS-->>Orders: version 1
+    Note over Orders: applies it and acks
+    NATS-->>Orders: version 2 again, after the ack wait
+    Note over Orders: applies it and acks
+```
 
 ## Shared package
 
@@ -97,10 +180,8 @@ The first run downloads a MongoDB binary, which takes a minute.
 
 ## CI/CD
 
-Workflows live in `.github/workflows`:
-
 - `tests.yml` runs the tests of the four services in parallel on every push and
-  pull request.
+  pull request, and caches the MongoDB binary between runs.
 - `build-push.yml` builds the six images and pushes them to Docker Hub as
   `rizwan181/<service>`, tagged `latest` and with the commit SHA, when `main`
   changes. It needs two repository secrets: `DOCKER_USERNAME` and
