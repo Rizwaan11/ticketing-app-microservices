@@ -15,6 +15,13 @@ spec:
       containers:
         - name: client
           image: rizwan181/client
+          env:
+            - name: STRIPE_PUBLISHABLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: stripe-publishable
+                  key: STRIPE_PUBLISHABLE_KEY
+                  optional: true
 ---
 apiVersion: v1
 kind: Service
